@@ -9,3 +9,5 @@ An interactive web explorable that lets you explore how an astable 555 timer cir
 - Toggle the **50% Duty Cycle Diode Trick** and watch how charge/discharge timing changes
 - Inspect live **capacitor voltage & output waveforms**, cycle scrubbing, slow-motion playback, and timing formulas
 - Try built-in interactive target challenges
+## Copyright
+© 2026 Mohammed Salih P (salihinfosec). All rights reserved.
