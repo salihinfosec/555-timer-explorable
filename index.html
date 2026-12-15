@@ -1,0 +1,1092 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>555 Timer Lab: How One Chip Turns RC Time Into Blinking Light</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap');
+
+    :root {
+      --bg-paper: #faf7f2;
+      --bg-card: #ffffff;
+      --ink-main: #18181b;
+      --ink-muted: #52525b;
+      --border-soft: #e4e4e7;
+      --accent-amber: #d97706;
+      --accent-emerald: #059669;
+      --accent-sky: #0284c7;
+      --accent-rose: #e11d48;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-paper);
+      color: var(--ink-main);
+      background-image: radial-gradient(#d4d4d8 0.85px, transparent 0.85px);
+      background-size: 20px 20px;
+    }
+
+    .font-mono-num {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Tactile range slider styling */
+    input[type="range"].lab-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: #e4e4e7;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"].lab-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #18181b;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+      cursor: pointer;
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+
+    input[type="range"].lab-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+      background: #d97706;
+    }
+
+    input[type="range"].lab-slider::-moz-range-thumb {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #18181b;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+      cursor: pointer;
+    }
+
+    /* LED glow animation helper */
+    .led-bulb {
+      transition: transform 0.08s ease-out, box-shadow 0.08s ease-out, background-color 0.08s ease-out;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-amber-200 selection:text-zinc-900">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-8">
+
+    <!-- Top Badge & Central Question ("A Question") -->
+    <header class="bg-white/95 backdrop-blur border-2 border-zinc-900 rounded-2xl p-5 sm:p-8 shadow-[5px_5px_0px_#18181b]">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+          <span>⚡</span> Explorables Lab · Question → Input → Math → Picture
+        </span>
+        <span class="text-xs font-medium text-zinc-500">
+          555 Astable Multivibrator Playground
+        </span>
+      </div>
+
+      <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight text-zinc-900 leading-tight">
+        555 Timer Lab: How One Chip Turns RC Time Into Blinking Light
+      </h1>
+
+      <p class="mt-3 text-base sm:text-lg text-zinc-700 leading-relaxed max-w-4xl">
+        <strong class="text-zinc-900 font-semibold">The Big Question:</strong>
+        Why does dragging <span class="font-mono-num font-semibold text-amber-700">R1</span>,
+        <span class="font-mono-num font-semibold text-sky-700">R2</span>, or
+        <span class="font-mono-num font-semibold text-emerald-700">C</span> turn a steady DC battery into a rhythmic blink—and why can't duty cycle easily hit <span class="font-mono-num font-semibold text-rose-600">50%</span> in a standard astable circuit?
+      </p>
+
+      <!-- Quick Presets Bar -->
+      <div class="mt-5 pt-4 border-t border-zinc-200 flex flex-wrap items-center gap-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-zinc-500 mr-1">Try a preset:</span>
+        <button type="button" data-preset="heartbeat" class="preset-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-zinc-100 hover:bg-amber-100 text-zinc-800 border border-zinc-300 transition cursor-pointer">
+          💓 Slow Blink (~1.2 Hz)
+        </button>
+        <button type="button" data-preset="snappy" class="preset-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-zinc-100 hover:bg-amber-100 text-zinc-800 border border-zinc-300 transition cursor-pointer">
+          ⚡ Snappy Strobe (~8 Hz)
+        </button>
+        <button type="button" data-preset="longhigh" class="preset-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-zinc-100 hover:bg-amber-100 text-zinc-800 border border-zinc-300 transition cursor-pointer">
+          📈 High Duty Cycle (&gt;85%)
+        </button>
+        <button type="button" data-preset="diode50" class="preset-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-zinc-100 hover:bg-emerald-100 text-zinc-800 border border-zinc-300 transition cursor-pointer">
+          🔀 Diode 50% Trick
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Interactive Workspace: Inputs ("An Input") + Live LED & Oscilloscope ("A Picture") -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- Left Column: Controls & Live LED State (5 cols) -->
+      <section class="lg:col-span-5 space-y-6">
+
+        <!-- Live Physical Output Card: LED + State + Path -->
+        <div class="bg-white border-2 border-zinc-900 rounded-2xl p-5 shadow-[4px_4px_0px_#18181b]">
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+              <!-- Animated LED -->
+              <div class="relative flex items-center justify-center w-16 h-16 rounded-2xl bg-zinc-900 border-2 border-zinc-800 shrink-0">
+                <div id="ledBulb" class="led-bulb w-8 h-8 rounded-full bg-zinc-600"></div>
+              </div>
+              <div>
+                <div class="text-xs font-bold uppercase tracking-wider text-zinc-500">Pin 3 Output &amp; LED</div>
+                <div id="stateBadge" class="mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                  HIGH · Charging C
+                </div>
+                <p id="pathExplanation" class="mt-1 text-xs text-zinc-600">
+                  Current flows through R1 + R2 into C.
+                </p>
+              </div>
+            </div>
+
+            <div class="text-right">
+              <div class="text-xs text-zinc-500 font-medium">Frequency</div>
+              <div id="heroFreq" class="font-mono-num text-xl font-bold text-zinc-900">0.00 Hz</div>
+              <div id="heroDuty" class="font-mono-num text-xs font-semibold text-amber-700">Duty: 0.0%</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sliders Card -->
+        <div class="bg-white border-2 border-zinc-900 rounded-2xl p-5 sm:p-6 shadow-[4px_4px_0px_#18181b] space-y-5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-extrabold uppercase tracking-wide text-zinc-900">
+              1. Tweak Component Values
+            </h2>
+            <span class="text-xs text-zinc-500 font-medium">Drag to see live change</span>
+          </div>
+
+          <!-- R1 Slider -->
+          <div>
+            <div class="flex justify-between items-baseline mb-1.5">
+              <label for="r1Slider" class="text-sm font-bold text-zinc-800">
+                Resistor R1 <span class="font-normal text-zinc-500">(Charge upper leg)</span>
+              </label>
+              <span id="r1Val" class="font-mono-num text-sm font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-lg border border-amber-200">
+                10.0 kΩ
+              </span>
+            </div>
+            <input id="r1Slider" type="range" min="1" max="100" step="0.5" value="10" class="lab-slider" />
+            <div class="flex justify-between text-[11px] font-mono-num text-zinc-400 mt-1">
+              <span>1 kΩ</span>
+              <span>50 kΩ</span>
+              <span>100 kΩ</span>
+            </div>
+          </div>
+
+          <!-- R2 Slider -->
+          <div>
+            <div class="flex justify-between items-baseline mb-1.5">
+              <label for="r2Slider" class="text-sm font-bold text-zinc-800">
+                Resistor R2 <span class="font-normal text-zinc-500">(Charge &amp; Discharge)</span>
+              </label>
+              <span id="r2Val" class="font-mono-num text-sm font-bold text-sky-700 bg-sky-50 px-2 py-0.5 rounded-lg border border-sky-200">
+                22.0 kΩ
+              </span>
+            </div>
+            <input id="r2Slider" type="range" min="1" max="100" step="0.5" value="22" class="lab-slider" />
+            <div class="flex justify-between text-[11px] font-mono-num text-zinc-400 mt-1">
+              <span>1 kΩ</span>
+              <span>50 kΩ</span>
+              <span>100 kΩ</span>
+            </div>
+          </div>
+
+          <!-- C Slider -->
+          <div>
+            <div class="flex justify-between items-baseline mb-1.5">
+              <label for="cSlider" class="text-sm font-bold text-zinc-800">
+                Capacitor C <span class="font-normal text-zinc-500">(Timing bucket)</span>
+              </label>
+              <span id="cVal" class="font-mono-num text-sm font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
+                10.0 µF
+              </span>
+            </div>
+            <input id="cSlider" type="range" min="1" max="100" step="0.5" value="10" class="lab-slider" />
+            <div class="flex justify-between text-[11px] font-mono-num text-zinc-400 mt-1">
+              <span>1 µF</span>
+              <span>50 µF</span>
+              <span>100 µF</span>
+            </div>
+          </div>
+
+          <!-- Vcc Slider -->
+          <div>
+            <div class="flex justify-between items-baseline mb-1.5">
+              <label for="vccSlider" class="text-sm font-bold text-zinc-800">
+                Supply Voltage Vcc <span class="font-normal text-zinc-500">(Sets 1/3 &amp; 2/3 levels)</span>
+              </label>
+              <span id="vccVal" class="font-mono-num text-sm font-bold text-zinc-800 bg-zinc-100 px-2 py-0.5 rounded-lg border border-zinc-300">
+                9.0 V
+              </span>
+            </div>
+            <input id="vccSlider" type="range" min="5" max="12" step="0.5" value="9" class="lab-slider" />
+            <div class="flex justify-between text-[11px] font-mono-num text-zinc-400 mt-1">
+              <span>5.0 V</span>
+              <span>8.5 V</span>
+              <span>12.0 V</span>
+            </div>
+          </div>
+
+          <!-- 50% Duty Cycle Diode Trick Toggle -->
+          <div class="pt-4 border-t border-zinc-200">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <div class="text-sm font-bold text-zinc-900 flex items-center gap-1.5">
+                  <span>50% Duty Cycle Diode Trick</span>
+                  <span class="text-[11px] font-mono-num px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">MOD</span>
+                </div>
+                <p class="text-xs text-zinc-600 mt-0.5 leading-relaxed">
+                  Adds a steering diode across R2 so charging bypasses R2 (using only R1) while discharging still uses R2. Set <span class="font-mono-num font-semibold">R1 = R2</span> for ~50%!
+                </p>
+              </div>
+              <button
+                id="diodeToggle"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-zinc-900 bg-zinc-200 transition-colors duration-150 focus:outline-none"
+              >
+                <span id="diodeKnob" class="pointer-events-none inline-block h-5 w-5 translate-x-0.5 translate-y-0.5 rounded-full bg-zinc-900 shadow transition-transform duration-150"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Dual-Trace Oscilloscope ("A Picture") (7 cols) -->
+      <section class="lg:col-span-7 bg-white border-2 border-zinc-900 rounded-2xl p-5 sm:p-6 shadow-[4px_4px_0px_#18181b] space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-extrabold uppercase tracking-wide text-zinc-900">
+              2. Live Dual-Trace Oscilloscope
+            </h2>
+            <p class="text-xs text-zinc-500">
+              Top: Capacitor charge/discharge <span class="font-mono-num font-semibold text-emerald-700">Vc(t)</span> · Bottom: Pin 3 square wave <span class="font-mono-num font-semibold text-amber-700">Vout(t)</span>
+            </p>
+          </div>
+
+          <!-- Playback & Speed Controls -->
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              id="playPauseBtn"
+              type="button"
+              class="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-900 text-white hover:bg-zinc-800 transition cursor-pointer"
+            >
+              ⏸ Pause
+            </button>
+            <button
+              id="slowMoBtn"
+              type="button"
+              class="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-100 text-zinc-800 border border-zinc-300 hover:bg-amber-100 transition cursor-pointer"
+            >
+              🐢 Slow-Mo: OFF
+            </button>
+          </div>
+        </div>
+
+        <!-- Scrubber bar for inspecting exact crossings -->
+        <div class="bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 flex items-center gap-3">
+          <span class="text-xs font-bold text-zinc-600 shrink-0">Inspect Cycle:</span>
+          <input
+            id="phaseScrubber"
+            type="range"
+            min="0"
+            max="1"
+            step="0.002"
+            value="0.15"
+            aria-label="Scrub through one complete timing cycle"
+            class="lab-slider flex-1"
+          />
+          <span id="phaseReadout" class="font-mono-num text-xs font-bold text-zinc-800 w-16 text-right">
+            15.0%
+          </span>
+        </div>
+
+        <!-- Canvas Container -->
+        <div class="relative rounded-xl overflow-hidden border-2 border-zinc-900 bg-zinc-950">
+          <canvas id="scopeCanvas" height="410"></canvas>
+        </div>
+
+        <!-- Live Instantaneous Probe Readouts -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+          <div class="bg-zinc-50 border border-zinc-200 rounded-xl p-3">
+            <div class="text-[11px] font-semibold text-zinc-500">Cap Voltage Vc</div>
+            <div id="probeVc" class="font-mono-num text-sm font-bold text-emerald-700 mt-0.5">0.00 V</div>
+          </div>
+          <div class="bg-zinc-50 border border-zinc-200 rounded-xl p-3">
+            <div class="text-[11px] font-semibold text-zinc-500">2/3 Vcc (Upper)</div>
+            <div id="probeUpper" class="font-mono-num text-sm font-bold text-rose-600 mt-0.5">6.00 V</div>
+          </div>
+          <div class="bg-zinc-50 border border-zinc-200 rounded-xl p-3">
+            <div class="text-[11px] font-semibold text-zinc-500">1/3 Vcc (Lower)</div>
+            <div id="probeLower" class="font-mono-num text-sm font-bold text-sky-600 mt-0.5">3.00 V</div>
+          </div>
+          <div class="bg-zinc-50 border border-zinc-200 rounded-xl p-3">
+            <div class="text-[11px] font-semibold text-zinc-500">Pin 3 State</div>
+            <div id="probePin3" class="font-mono-num text-sm font-bold text-amber-600 mt-0.5">HIGH</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- "Some Math" Live Card -->
+    <section class="bg-white border-2 border-zinc-900 rounded-2xl p-5 sm:p-7 shadow-[5px_5px_0px_#18181b]">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-4 border-b border-zinc-200">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-amber-700">3. Some Math</span>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-zinc-900">
+            Why <span class="font-mono-num text-amber-700">0.693</span> Shows Up Everywhere
+          </h2>
+        </div>
+        <p class="text-xs sm:text-sm text-zinc-600 max-w-md">
+          Because <span class="font-mono-num">-ln(0.5) ≈ 0.693</span>, each half-swing between <span class="font-mono-num">1/3 Vcc</span> and <span class="font-mono-num">2/3 Vcc</span> takes <span class="font-mono-num">0.693 × R × C</span> seconds.
+        </p>
+      </div>
+
+      <!-- Calculated Metrics Grid -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-3.5 my-5">
+        <div class="rounded-xl bg-amber-50/80 border border-amber-200 p-3.5">
+          <div class="text-xs font-semibold text-amber-900">t_HIGH (ON time)</div>
+          <div id="mathTHigh" class="font-mono-num text-lg font-bold text-amber-800 mt-1">0.00 ms</div>
+          <div id="mathTHighFormula" class="font-mono-num text-[11px] text-amber-700/80 mt-0.5">0.693·(R1+R2)·C</div>
+        </div>
+
+        <div class="rounded-xl bg-sky-50/80 border border-sky-200 p-3.5">
+          <div class="text-xs font-semibold text-sky-900">t_LOW (OFF time)</div>
+          <div id="mathTLow" class="font-mono-num text-lg font-bold text-sky-800 mt-1">0.00 ms</div>
+          <div class="font-mono-num text-[11px] text-sky-700/80 mt-0.5">0.693·R2·C</div>
+        </div>
+
+        <div class="rounded-xl bg-zinc-50 border border-zinc-200 p-3.5">
+          <div class="text-xs font-semibold text-zinc-700">Period (T)</div>
+          <div id="mathPeriod" class="font-mono-num text-lg font-bold text-zinc-900 mt-1">0.00 ms</div>
+          <div class="font-mono-num text-[11px] text-zinc-500 mt-0.5">t_HIGH + t_LOW</div>
+        </div>
+
+        <div class="rounded-xl bg-emerald-50/80 border border-emerald-200 p-3.5">
+          <div class="text-xs font-semibold text-emerald-900">Frequency (f)</div>
+          <div id="mathFreq" class="font-mono-num text-lg font-bold text-emerald-800 mt-1">0.00 Hz</div>
+          <div class="font-mono-num text-[11px] text-emerald-700/80 mt-0.5">1 / T</div>
+        </div>
+
+        <div class="col-span-2 sm:col-span-1 rounded-xl bg-rose-50/80 border border-rose-200 p-3.5">
+          <div class="text-xs font-semibold text-rose-900">Duty Cycle</div>
+          <div id="mathDuty" class="font-mono-num text-lg font-bold text-rose-800 mt-1">0.0%</div>
+          <div class="font-mono-num text-[11px] text-rose-700/80 mt-0.5">t_HIGH / T</div>
+        </div>
+      </div>
+
+      <!-- Intuitive Explanation of the 50% Limit & Diode Fix -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-zinc-700 leading-relaxed">
+        <div class="bg-zinc-50 border border-zinc-200 rounded-xl p-4">
+          <h3 class="font-bold text-zinc-900 mb-1">Why standard duty cycle is always &gt; 50%</h3>
+          <p>
+            In a standard astable 555, charging goes through <span class="font-mono-num font-semibold">R1 + R2</span>, while discharging goes only through <span class="font-mono-num font-semibold">R2</span>. Since <span class="font-mono-num">R1 &gt; 0</span>, <span class="font-mono-num">t_HIGH</span> is always longer than <span class="font-mono-num">t_LOW</span>—so duty cycle is always strictly greater than <span class="font-mono-num">50%</span>.
+          </p>
+        </div>
+        <div class="bg-zinc-50 border border-zinc-200 rounded-xl p-4">
+          <h3 class="font-bold text-zinc-900 mb-1">How the diode unlocks ≤ 50% duty cycle</h3>
+          <p>
+            Placing a diode in parallel with <span class="font-mono-num font-semibold">R2</span> gives charging a shortcut through <span class="font-mono-num font-semibold">R1</span> (<span class="font-mono-num">t_HIGH ≈ 0.693·R1·C</span>), while discharge still uses <span class="font-mono-num font-semibold">R2</span>. When <span class="font-mono-num">R1 = R2</span>, <span class="font-mono-num">t_HIGH = t_LOW</span>, hitting an exact <span class="font-mono-num font-semibold">50.0%</span> duty cycle!
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- "Play Challenges" Mini-Missions -->
+    <section class="bg-white border-2 border-zinc-900 rounded-2xl p-5 sm:p-7 shadow-[5px_5px_0px_#18181b]">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-emerald-700">4. Play Challenges</span>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-zinc-900">
+            Test Your Intuition With 3 Quick Missions
+          </h2>
+        </div>
+        <div id="missionCounter" class="font-mono-num text-xs font-bold px-3 py-1.5 rounded-full bg-zinc-900 text-white">
+          0 / 3 Completed
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Mission 1 -->
+        <div id="mission1Card" class="rounded-2xl border-2 border-zinc-200 bg-zinc-50/70 p-4 flex flex-col justify-between transition">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-xs font-extrabold uppercase tracking-wider text-zinc-500">Mission 1</span>
+              <span id="mission1Status" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-zinc-200 text-zinc-700">
+                In Progress
+              </span>
+            </div>
+            <h3 class="font-bold text-zinc-900 text-base">Tune Frequency Close to 2.0 Hz</h3>
+            <p class="text-xs sm:text-sm text-zinc-600 mt-1">
+              Adjust R1, R2, or C so the oscillation frequency lands between <span class="font-mono-num font-semibold">1.85 Hz</span> and <span class="font-mono-num font-semibold">2.15 Hz</span>.
+            </p>
+          </div>
+          <div id="mission1Live" class="mt-4 pt-3 border-t border-zinc-200 font-mono-num text-xs text-zinc-700">
+            Current: <span class="font-bold">-- Hz</span>
+          </div>
+        </div>
+
+        <!-- Mission 2 -->
+        <div id="mission2Card" class="rounded-2xl border-2 border-zinc-200 bg-zinc-50/70 p-4 flex flex-col justify-between transition">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-xs font-extrabold uppercase tracking-wider text-zinc-500">Mission 2</span>
+              <span id="mission2Status" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-zinc-200 text-zinc-700">
+                In Progress
+              </span>
+            </div>
+            <h3 class="font-bold text-zinc-900 text-base">Push Duty Cycle Above 80%</h3>
+            <p class="text-xs sm:text-sm text-zinc-600 mt-1">
+              Make <span class="font-mono-num font-semibold">R1</span> much larger than <span class="font-mono-num font-semibold">R2</span> (with diode OFF) so Pin 3 stays HIGH for <span class="font-mono-num font-semibold">&gt; 80.0%</span> of each cycle.
+            </p>
+          </div>
+          <div id="mission2Live" class="mt-4 pt-3 border-t border-zinc-200 font-mono-num text-xs text-zinc-700">
+            Current: <span class="font-bold">--%</span>
+          </div>
+        </div>
+
+        <!-- Mission 3 -->
+        <div id="mission3Card" class="rounded-2xl border-2 border-zinc-200 bg-zinc-50/70 p-4 flex flex-col justify-between transition">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-xs font-extrabold uppercase tracking-wider text-zinc-500">Mission 3</span>
+              <span id="mission3Status" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-zinc-200 text-zinc-700">
+                In Progress
+              </span>
+            </div>
+            <h3 class="font-bold text-zinc-900 text-base">Hit a ~50% Duty Cycle With the Diode</h3>
+            <p class="text-xs sm:text-sm text-zinc-600 mt-1">
+              Turn ON the <span class="font-semibold text-rose-700">50% Duty Cycle Diode Trick</span> and set R1 ≈ R2 so duty cycle is between <span class="font-mono-num font-semibold">49.0%</span> and <span class="font-mono-num font-semibold">51.0%</span>.
+            </p>
+          </div>
+          <div id="mission3Live" class="mt-4 pt-3 border-t border-zinc-200 font-mono-num text-xs text-zinc-700">
+            Current: <span class="font-bold">--% · Diode OFF</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    /**
+     * 555 Timer Lab Simulation & Dual-Trace Oscilloscope
+     * ------------------------------------------------
+     * Models an astable 555 timer circuit with optional steering diode across R2.
+     * Charging swings Vc from 1/3 Vcc up to 2/3 Vcc; discharging swings from 2/3 Vcc down to 1/3 Vcc.
+     */
+    (function () {
+      // --- Application State ---
+      const state = {
+        r1K: 10.0,       // kOhms (1 to 100)
+        r2K: 22.0,       // kOhms (1 to 100)
+        cUf: 10.0,       // microFarads (1 to 100)
+        vcc: 9.0,        // Volts (5 to 12)
+        diodeMod: false, // false = standard astable, true = diode across R2
+        playing: true,
+        slowMo: false,
+        cyclePhase: 0.15 // normalized position [0, 1) within one complete period T
+      };
+
+      // --- DOM Element References ---
+      const els = {
+        r1Slider: document.getElementById('r1Slider'),
+        r2Slider: document.getElementById('r2Slider'),
+        cSlider: document.getElementById('cSlider'),
+        vccSlider: document.getElementById('vccSlider'),
+        r1Val: document.getElementById('r1Val'),
+        r2Val: document.getElementById('r2Val'),
+        cVal: document.getElementById('cVal'),
+        vccVal: document.getElementById('vccVal'),
+        diodeToggle: document.getElementById('diodeToggle'),
+        diodeKnob: document.getElementById('diodeKnob'),
+        playPauseBtn: document.getElementById('playPauseBtn'),
+        slowMoBtn: document.getElementById('slowMoBtn'),
+        phaseScrubber: document.getElementById('phaseScrubber'),
+        phaseReadout: document.getElementById('phaseReadout'),
+        scopeCanvas: document.getElementById('scopeCanvas'),
+        ledBulb: document.getElementById('ledBulb'),
+        stateBadge: document.getElementById('stateBadge'),
+        pathExplanation: document.getElementById('pathExplanation'),
+        heroFreq: document.getElementById('heroFreq'),
+        heroDuty: document.getElementById('heroDuty'),
+        probeVc: document.getElementById('probeVc'),
+        probeUpper: document.getElementById('probeUpper'),
+        probeLower: document.getElementById('probeLower'),
+        probePin3: document.getElementById('probePin3'),
+        mathTHigh: document.getElementById('mathTHigh'),
+        mathTHighFormula: document.getElementById('mathTHighFormula'),
+        mathTLow: document.getElementById('mathTLow'),
+        mathPeriod: document.getElementById('mathPeriod'),
+        mathFreq: document.getElementById('mathFreq'),
+        mathDuty: document.getElementById('mathDuty'),
+        missionCounter: document.getElementById('missionCounter'),
+        mission1Card: document.getElementById('mission1Card'),
+        mission1Status: document.getElementById('mission1Status'),
+        mission1Live: document.getElementById('mission1Live'),
+        mission2Card: document.getElementById('mission2Card'),
+        mission2Status: document.getElementById('mission2Status'),
+        mission2Live: document.getElementById('mission2Live'),
+        mission3Card: document.getElementById('mission3Card'),
+        mission3Status: document.getElementById('mission3Status'),
+        mission3Live: document.getElementById('mission3Live')
+      };
+
+      const ctx = els.scopeCanvas.getContext('2d');
+      const LN2 = Math.LN2; // ~0.693147
+
+      /**
+       * Computes exact timing parameters (in seconds, Hz, and percentage)
+       * from current component values and diode toggle state.
+       */
+      function computeTiming() {
+        // R in Ohms (kOhm * 1e3), C in Farads (uF * 1e-6)
+        // Note: (1e3) * (1e-6) = 1e-3, so (kOhm * uF) * 1e-3 gives seconds directly.
+        const r1 = state.r1K * 1000;
+        const r2 = state.r2K * 1000;
+        const c = state.cUf * 1e-6;
+
+        // With diode across R2 (idealized): charge uses R1, discharge uses R2.
+        // Without diode: charge uses R1 + R2, discharge uses R2.
+        const rCharge = state.diodeMod ? r1 : (r1 + r2);
+        const rDischarge = r2;
+
+        const tHigh = LN2 * rCharge * c;
+        const tLow = LN2 * rDischarge * c;
+        const period = Math.max(tHigh + tLow, 1e-9);
+        const freq = 1 / period;
+        const dutyCycle = (tHigh / period) * 100;
+
+        return { tHigh, tLow, period, freq, dutyCycle };
+      }
+
+      /**
+       * Evaluates capacitor voltage Vc(t) and Pin 3 output state at a normalized
+       * position u in [0, 1) across a single timing cycle.
+       * - u in [0, dutyFraction): Pin 3 is HIGH, Vc rises exponentially from 1/3 Vcc to 2/3 Vcc.
+       * - u in [dutyFraction, 1): Pin 3 is LOW, Vc falls exponentially from 2/3 Vcc to 1/3 Vcc.
+       */
+      function evaluateAtPhase(u, timing) {
+        const dutyFrac = Math.min(Math.max(timing.tHigh / timing.period, 0.01), 0.99);
+        const vLow = (1 / 3) * state.vcc;
+        const vHigh = (2 / 3) * state.vcc;
+
+        if (u < dutyFrac) {
+          // Charging phase: Vc(t) = Vcc - (Vcc - V_start) * exp(-t / tau_charge)
+          // Since after time t_high = ln(2) * tau_charge, Vc reaches 2/3 Vcc:
+          const progress = u / dutyFrac; // 0 -> 1 over charging interval
+          // Exact exponential mapping across [vLow, vHigh] using time ratio
+          const tCharge = progress * timing.tHigh;
+          const rCharge = state.diodeMod ? (state.r1K * 1000) : ((state.r1K + state.r2K) * 1000);
+          const tauCharge = Math.max(rCharge * (state.cUf * 1e-6), 1e-9);
+          const vc = state.vcc - (state.vcc - vLow) * Math.exp(-tCharge / tauCharge);
+          return { isHigh: true, vc: Math.min(Math.max(vc, vLow), vHigh), dutyFrac };
+        } else {
+          // Discharging phase: Vc(t) = V_start * exp(-t / tau_discharge)
+          const progress = (u - dutyFrac) / (1 - dutyFrac); // 0 -> 1 over discharging interval
+          const tDischarge = progress * timing.tLow;
+          const tauDischarge = Math.max((state.r2K * 1000) * (state.cUf * 1e-6), 1e-9);
+          const vc = vHigh * Math.exp(-tDischarge / tauDischarge);
+          return { isHigh: false, vc: Math.min(Math.max(vc, vLow), vHigh), dutyFrac };
+        }
+      }
+
+      /**
+       * Formats time values cleanly (ms or s).
+       */
+      function formatTime(seconds) {
+        if (seconds < 0.001) {
+          return `${(seconds * 1000).toFixed(2)} ms`;
+        }
+        if (seconds < 1) {
+          return `${(seconds * 1000).toFixed(1)} ms`;
+        }
+        return `${seconds.toFixed(2)} s`;
+      }
+
+      /**
+       * Updates all numeric readouts, LED indicator, math explanations, and missions.
+       */
+      function updateUI() {
+        const timing = computeTiming();
+        const instant = evaluateAtPhase(state.cyclePhase, timing);
+
+        // Slider value labels
+        els.r1Val.textContent = `${state.r1K.toFixed(1)} kΩ`;
+        els.r2Val.textContent = `${state.r2K.toFixed(1)} kΩ`;
+        els.cVal.textContent = `${state.cUf.toFixed(1)} µF`;
+        els.vccVal.textContent = `${state.vcc.toFixed(1)} V`;
+
+        // Diode switch visual state
+        els.diodeToggle.setAttribute('aria-checked', String(state.diodeMod));
+        if (state.diodeMod) {
+          els.diodeToggle.classList.remove('bg-zinc-200');
+          els.diodeToggle.classList.add('bg-emerald-500');
+          els.diodeKnob.classList.add('translate-x-5');
+          els.diodeKnob.classList.remove('translate-x-0.5');
+        } else {
+          els.diodeToggle.classList.add('bg-zinc-200');
+          els.diodeToggle.classList.remove('bg-emerald-500');
+          els.diodeKnob.classList.remove('translate-x-5');
+          els.diodeKnob.classList.add('translate-x-0.5');
+        }
+
+        // Scrubber readout
+        els.phaseScrubber.value = String(state.cyclePhase);
+        els.phaseReadout.textContent = `${(state.cyclePhase * 100).toFixed(1)}%`;
+
+        // Hero frequency & duty cycle
+        els.heroFreq.textContent = timing.freq >= 100
+          ? `${timing.freq.toFixed(1)} Hz`
+          : `${timing.freq.toFixed(2)} Hz`;
+        els.heroDuty.textContent = `Duty: ${timing.dutyCycle.toFixed(1)}%`;
+
+        // LED & State badge
+        if (instant.isHigh) {
+          const glowIntensity = Math.min(1, state.vcc / 12);
+          els.ledBulb.style.backgroundColor = '#fbbf24';
+          els.ledBulb.style.transform = `scale(${1.05 + 0.12 * glowIntensity})`;
+          els.ledBulb.style.boxShadow = `0 0 ${14 + 14 * glowIntensity}px rgba(251, 191, 36, 0.95)`;
+
+          els.stateBadge.className = 'mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900';
+          els.stateBadge.textContent = 'HIGH · Charging C';
+          els.pathExplanation.textContent = state.diodeMod
+            ? 'Diode bypasses R2: current flows through R1 into C.'
+            : 'Current flows through R1 + R2 into C.';
+        } else {
+          els.ledBulb.style.backgroundColor = '#3f3f46';
+          els.ledBulb.style.transform = 'scale(0.95)';
+          els.ledBulb.style.boxShadow = 'none';
+
+          els.stateBadge.className = 'mt-1 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-900';
+          els.stateBadge.textContent = 'LOW · Discharging C';
+          els.pathExplanation.textContent = 'Discharge pin sinks current from C through R2.';
+        }
+
+        // Instantaneous probes
+        const upperV = (2 / 3) * state.vcc;
+        const lowerV = (1 / 3) * state.vcc;
+        els.probeVc.textContent = `${instant.vc.toFixed(2)} V`;
+        els.probeUpper.textContent = `${upperV.toFixed(2)} V`;
+        els.probeLower.textContent = `${lowerV.toFixed(2)} V`;
+        els.probePin3.textContent = instant.isHigh ? 'HIGH (Vcc)' : 'LOW (0 V)';
+        els.probePin3.className = instant.isHigh
+          ? 'font-mono-num text-sm font-bold text-amber-600 mt-0.5'
+          : 'font-mono-num text-sm font-bold text-sky-600 mt-0.5';
+
+        // "Some Math" readouts
+        els.mathTHigh.textContent = formatTime(timing.tHigh);
+        els.mathTHighFormula.textContent = state.diodeMod ? '0.693·R1·C (diode)' : '0.693·(R1+R2)·C';
+        els.mathTLow.textContent = formatTime(timing.tLow);
+        els.mathPeriod.textContent = formatTime(timing.period);
+        els.mathFreq.textContent = timing.freq >= 100
+          ? `${timing.freq.toFixed(1)} Hz`
+          : `${timing.freq.toFixed(2)} Hz`;
+        els.mathDuty.textContent = `${timing.dutyCycle.toFixed(1)}%`;
+
+        // Update Missions
+        evaluateMissions(timing);
+      }
+
+      /**
+       * Evaluates the 3 interactive play challenges and updates status cards.
+       */
+      function evaluateMissions(timing) {
+        let completedCount = 0;
+
+        // Mission 1: Frequency between 1.85 Hz and 2.15 Hz
+        const m1Done = timing.freq >= 1.85 && timing.freq <= 2.15;
+        if (m1Done) completedCount++;
+        els.mission1Card.className = m1Done
+          ? 'rounded-2xl border-2 border-emerald-500 bg-emerald-50/70 p-4 flex flex-col justify-between transition'
+          : 'rounded-2xl border-2 border-zinc-200 bg-zinc-50/70 p-4 flex flex-col justify-between transition';
+        els.mission1Status.className = m1Done
+          ? 'text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white'
+          : 'text-xs font-bold px-2.5 py-0.5 rounded-full bg-zinc-200 text-zinc-700';
+        els.mission1Status.textContent = m1Done ? '✓ Solved!' : 'In Progress';
+        els.mission1Live.innerHTML = `Current: <span class="font-bold">${timing.freq.toFixed(2)} Hz</span> (Target: 1.85–2.15 Hz)`;
+
+        // Mission 2: Duty cycle > 80%
+        const m2Done = timing.dutyCycle > 80.0;
+        if (m2Done) completedCount++;
+        els.mission2Card.className = m2Done
+          ? 'rounded-2xl border-2 border-emerald-500 bg-emerald-50/70 p-4 flex flex-col justify-between transition'
+          : 'rounded-2xl border-2 border-zinc-200 bg-zinc-50/70 p-4 flex flex-col justify-between transition';
+        els.mission2Status.className = m2Done
+          ? 'text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white'
+          : 'text-xs font-bold px-2.5 py-0.5 rounded-full bg-zinc-200 text-zinc-700';
+        els.mission2Status.textContent = m2Done ? '✓ Solved!' : 'In Progress';
+        els.mission2Live.innerHTML = `Current: <span class="font-bold">${timing.dutyCycle.toFixed(1)}%</span> (Target: &gt; 80.0%)`;
+
+        // Mission 3: Diode ON and Duty cycle between 49.0% and 51.0%
+        const m3Done = state.diodeMod && timing.dutyCycle >= 49.0 && timing.dutyCycle <= 51.0;
+        if (m3Done) completedCount++;
+        els.mission3Card.className = m3Done
+          ? 'rounded-2xl border-2 border-emerald-500 bg-emerald-50/70 p-4 flex flex-col justify-between transition'
+          : 'rounded-2xl border-2 border-zinc-200 bg-zinc-50/70 p-4 flex flex-col justify-between transition';
+        els.mission3Status.className = m3Done
+          ? 'text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white'
+          : 'text-xs font-bold px-2.5 py-0.5 rounded-full bg-zinc-200 text-zinc-700';
+        els.mission3Status.textContent = m3Done ? '✓ Solved!' : 'In Progress';
+        els.mission3Live.innerHTML = `Current: <span class="font-bold">${timing.dutyCycle.toFixed(1)}%</span> · Diode ${state.diodeMod ? 'ON' : 'OFF'}`;
+
+        els.missionCounter.textContent = `${completedCount} / 3 Completed`;
+      }
+
+      /**
+       * Resizes the HTML5 canvas cleanly for high-DPI displays without stretching.
+       */
+      function resizeCanvas() {
+        const rect = els.scopeCanvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cssHeight = 410;
+
+        els.scopeCanvas.width = Math.max(Math.floor(rect.width * dpr), 300);
+        els.scopeCanvas.height = Math.floor(cssHeight * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      /**
+       * Renders the dual-trace oscilloscope (2 complete cycles shown across width).
+       * Top pane: Vc(t) with 2/3 Vcc and 1/3 Vcc threshold dashed lines.
+       * Bottom pane: Pin 3 output Vout(t) with t_HIGH and t_LOW interval markers.
+       */
+      function drawOscilloscope() {
+        const rect = els.scopeCanvas.getBoundingClientRect();
+        const width = rect.width;
+        const height = 410;
+        const timing = computeTiming();
+
+        // Clear dark scope background
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(0, 0, width, height);
+
+        const padLeft = 52;
+        const padRight = 18;
+        const plotW = Math.max(width - padLeft - padRight, 120);
+
+        const topTop = 28;
+        const topHeight = 165;
+        const midDivider = 212;
+        const botTop = 236;
+        const botHeight = 135;
+
+        // Subtle vertical grid lines (2 cycles = 8 quarter-cycle divisions)
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+        ctx.lineWidth = 1;
+        const cols = 8;
+        for (let i = 0; i <= cols; i++) {
+          const x = padLeft + (i / cols) * plotW;
+          ctx.beginPath();
+          ctx.moveTo(x, 16);
+          ctx.lineTo(x, height - 22);
+          ctx.stroke();
+        }
+
+        // Divider between top (Vc) and bottom (Vout) traces
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.beginPath();
+        ctx.moveTo(14, midDivider);
+        ctx.lineTo(width - 14, midDivider);
+        ctx.stroke();
+
+        // Map voltage [0, Vcc] to Y in top trace
+        const vToY = (v) => {
+          const clamped = Math.min(Math.max(v, 0), state.vcc);
+          const ratio = clamped / state.vcc;
+          return topTop + topHeight - ratio * topHeight;
+        };
+
+        const yUpper = vToY((2 / 3) * state.vcc);
+        const yLower = vToY((1 / 3) * state.vcc);
+
+        // Draw 2/3 Vcc threshold dashed line
+        ctx.save();
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.75)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, yUpper);
+        ctx.lineTo(padLeft + plotW, yUpper);
+        ctx.stroke();
+
+        // Draw 1/3 Vcc threshold dashed line
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.beginPath();
+        ctx.moveTo(padLeft, yLower);
+        ctx.lineTo(padLeft + plotW, yLower);
+        ctx.stroke();
+        ctx.restore();
+
+        // Threshold labels on left
+        ctx.font = '600 10px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#fb7185';
+        ctx.fillText('2/3Vcc', 6, yUpper + 3);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('1/3Vcc', 6, yLower + 3);
+        ctx.fillStyle = '#a1a1aa';
+        ctx.fillText('0V', 26, topTop + topHeight + 3);
+
+        // Top trace header label
+        ctx.font = '700 11px Inter, sans-serif';
+        ctx.fillStyle = '#34d399';
+        ctx.fillText('CAPACITOR VOLTAGE Vc(t)', padLeft, 18);
+
+        // Bottom trace header label
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText('PIN 3 OUTPUT Vout(t) — HIGH vs. LOW', padLeft, botTop - 10);
+
+        // Render 2 full cycles across plotW
+        const totalCycles = 2;
+        const samples = Math.max(Math.floor(plotW), 240);
+
+        // 1. Draw Vc(t) curve
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        for (let i = 0; i <= samples; i++) {
+          const xFrac = i / samples;
+          const totalU = xFrac * totalCycles;
+          const u = totalU % 1;
+          const pt = evaluateAtPhase(u, timing);
+          const x = padLeft + xFrac * plotW;
+          const y = vToY(pt.vc);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // 2. Draw Vout(t) square wave & highlight t_HIGH vs t_LOW segments
+        const yHigh = botTop + 16;
+        const yLow = botTop + botHeight - 16;
+
+        let prevHigh = null;
+        let prevX = padLeft;
+
+        ctx.lineWidth = 2.5;
+        for (let i = 0; i <= samples; i++) {
+          const xFrac = i / samples;
+          const totalU = xFrac * totalCycles;
+          const u = totalU % 1;
+          const pt = evaluateAtPhase(u, timing);
+          const x = padLeft + xFrac * plotW;
+          const y = pt.isHigh ? yHigh : yLow;
+
+          if (i === 0) {
+            ctx.beginPath();
+            ctx.strokeStyle = pt.isHigh ? '#fbbf24' : '#60a5fa';
+            ctx.moveTo(x, y);
+          } else {
+            // Vertical edge transition when state flips
+            if (prevHigh !== null && prevHigh !== pt.isHigh) {
+              ctx.lineTo(prevX, y);
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.strokeStyle = pt.isHigh ? '#fbbf24' : '#60a5fa';
+              ctx.moveTo(prevX, y);
+            }
+            ctx.lineTo(x, y);
+          }
+          prevHigh = pt.isHigh;
+          prevX = x;
+        }
+        ctx.stroke();
+
+        // Annotate t_HIGH and t_LOW on the first cycle
+        const dutyFrac = Math.min(Math.max(timing.tHigh / timing.period, 0.01), 0.99);
+        const firstCycleWidth = plotW / totalCycles;
+        const tHighWidth = dutyFrac * firstCycleWidth;
+        const tLowWidth = (1 - dutyFrac) * firstCycleWidth;
+
+        ctx.font = '600 10px "JetBrains Mono", monospace';
+        if (tHighWidth > 34) {
+          ctx.fillStyle = '#fde68a';
+          ctx.fillText(`t_HIGH`, padLeft + 4, yHigh - 5);
+        }
+        if (tLowWidth > 34) {
+          ctx.fillStyle = '#bfdbfe';
+          ctx.fillText(`t_LOW`, padLeft + tHighWidth + 4, yLow + 13);
+        }
+
+        // 3. Playhead indicator corresponding to current cyclePhase (shown on cycle 1)
+        const playheadX = padLeft + (state.cyclePhase / totalCycles) * plotW;
+        const playheadPt = evaluateAtPhase(state.cyclePhase, timing);
+        const playheadVcY = vToY(playheadPt.vc);
+        const playheadOutY = playheadPt.isHigh ? yHigh : yLow;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(playheadX, 20);
+        ctx.lineTo(playheadX, height - 18);
+        ctx.stroke();
+        ctx.restore();
+
+        // Dot on Vc trace
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(playheadX, playheadVcY, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Dot on Vout trace
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = playheadPt.isHigh ? '#f59e0b' : '#3b82f6';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(playheadX, playheadOutY, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Bottom axis time scale note
+        ctx.font = '500 10px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#a1a1aa';
+        ctx.fillText(
+          `Window: 2 cycles (${formatTime(timing.period * 2)} total) · Playhead: ${(state.cyclePhase * 100).toFixed(0)}% of 1st cycle`,
+          padLeft,
+          height - 6
+        );
+      }
+
+      // --- Event Listeners ---
+      els.r1Slider.addEventListener('input', (e) => {
+        state.r1K = parseFloat(e.target.value);
+        updateUI();
+      });
+
+      els.r2Slider.addEventListener('input', (e) => {
+        state.r2K = parseFloat(e.target.value);
+        updateUI();
+      });
+
+      els.cSlider.addEventListener('input', (e) => {
+        state.cUf = parseFloat(e.target.value);
+        updateUI();
+      });
+
+      els.vccSlider.addEventListener('input', (e) => {
+        state.vcc = parseFloat(e.target.value);
+        updateUI();
+      });
+
+      els.diodeToggle.addEventListener('click', () => {
+        state.diodeMod = !state.diodeMod;
+        updateUI();
+      });
+
+      els.playPauseBtn.addEventListener('click', () => {
+        state.playing = !state.playing;
+        els.playPauseBtn.textContent = state.playing ? '⏸ Pause' : '▶ Play';
+      });
+
+      els.slowMoBtn.addEventListener('click', () => {
+        state.slowMo = !state.slowMo;
+        els.slowMoBtn.textContent = state.slowMo ? '🐢 Slow-Mo: ON' : '🐢 Slow-Mo: OFF';
+        els.slowMoBtn.className = state.slowMo
+          ? 'px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-200 text-amber-950 border border-amber-400 transition cursor-pointer'
+          : 'px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-100 text-zinc-800 border border-zinc-300 hover:bg-amber-100 transition cursor-pointer';
+      });
+
+      els.phaseScrubber.addEventListener('input', (e) => {
+        // Scrubbing pauses auto-advance so learners can inspect exact crossings
+        state.playing = false;
+        els.playPauseBtn.textContent = '▶ Play';
+        state.cyclePhase = parseFloat(e.target.value);
+        updateUI();
+      });
+
+      // Preset buttons
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const preset = btn.getAttribute('data-preset');
+          if (preset === 'heartbeat') {
+            state.r1K = 22;
+            state.r2K = 47;
+            state.cUf = 10;
+            state.vcc = 9;
+            state.diodeMod = false;
+          } else if (preset === 'snappy') {
+            state.r1K = 4.5;
+            state.r2K = 10;
+            state.cUf = 10;
+            state.vcc = 9;
+            state.diodeMod = false;
+          } else if (preset === 'longhigh') {
+            state.r1K = 95;
+            state.r2K = 5;
+            state.cUf = 10;
+            state.vcc = 9;
+            state.diodeMod = false;
+          } else if (preset === 'diode50') {
+            state.r1K = 25;
+            state.r2K = 25;
+            state.cUf = 10;
+            state.vcc = 9;
+            state.diodeMod = true;
+          }
+
+          els.r1Slider.value = String(state.r1K);
+          els.r2Slider.value = String(state.r2K);
+          els.cSlider.value = String(state.cUf);
+          els.vccSlider.value = String(state.vcc);
+          state.playing = true;
+          els.playPauseBtn.textContent = '⏸ Pause';
+          updateUI();
+        });
+      });
+
+      window.addEventListener('resize', () => {
+        resizeCanvas();
+        drawOscilloscope();
+      });
+
+      // --- Animation Loop ---
+      // Uses a smooth visual cadence so fast frequencies (e.g., 50 Hz) remain readable
+      // while still scaling naturally with circuit frequency and slow-motion mode.
+      let lastTimestamp = null;
+
+      function animate(timestamp) {
+        if (lastTimestamp === null) lastTimestamp = timestamp;
+        const dtSec = Math.min((timestamp - lastTimestamp) / 1000, 0.1);
+        lastTimestamp = timestamp;
+
+        if (state.playing) {
+          const timing = computeTiming();
+          // Visual cycle rate: clamped between 0.25 Hz and 4.5 Hz for clear visual observation,
+          // divided by 5 when Slow-Mo is enabled.
+          const visualRate = Math.min(Math.max(timing.freq * 0.45, 0.25), 4.5) * (state.slowMo ? 0.2 : 1.0);
+          state.cyclePhase = (state.cyclePhase + dtSec * visualRate) % 1;
+          updateUI();
+        }
+
+        drawOscilloscope();
+        requestAnimationFrame(animate);
+      }
+
+      // --- Initialization ---
+      resizeCanvas();
+      updateUI();
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
